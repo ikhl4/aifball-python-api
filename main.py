@@ -29,6 +29,9 @@ app = FastAPI(
 )
 
 app.include_router(chat_jobs_router)
+import match_push
+import threading
+app.include_router(match_push.router)
 
 from espn_club_engine import router as espn_club_engine_router
 app.include_router(espn_club_engine_router)
@@ -36,9 +39,12 @@ app.include_router(espn_club_engine_router)
 @app.on_event("startup")
 def initialize_chat_jobs():
     start_worker()
+    match_push.stop.clear()
+    threading.Thread(target=match_push.worker, daemon=True).start()
 
 @app.on_event("shutdown")
 def shutdown_chat_jobs():
+    match_push.stop.set()
     stop_worker()
 
 logging.basicConfig(level=logging.INFO)
