@@ -162,19 +162,30 @@ def device(data: dict, authorization: str = Header(default="")):
 
 
 def matches(league, now):
-    dates = "-".join(
+    # The football scoreboard accepts a single date. Include both UTC
+    # days when the alert window crosses midnight, without duplicate events.
+    dates = sorted({
         datetime.fromtimestamp(now + offset, timezone.utc).strftime("%Y%m%d")
         for offset in (-14400, 900)
-    )
-    r = requests.get(
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/"
-        + league
-        + "/scoreboard",
-        params={"dates": dates, "limit": 150},
-        timeout=7,
-    )
-    r.raise_for_status()
-    for e in r.json()["events"]:
+    })
+    events = {}
+    for day in dates:
+        try:
+            response = requests.get(
+                f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league}/scoreboard",
+                params={"dates": day, "limit": 150},
+                timeout=7,
+            )
+            response.raise_for_status()
+            rows = response.json()["events"]
+            if not isinstance(rows, list):
+                raise ValueError()
+            for row in rows:
+                if isinstance(row, dict) and row.get("id"):
+                    events[str(row["id"])] = row
+        except (requests.RequestException, KeyError, TypeError, ValueError):
+            log.warning("Scoreboard unavailable for %s on %s", league, day)
+    for e in events.values():
         try:
             start = datetime.fromisoformat(e["date"].replace("Z", "+00:00")).timestamp()
             status = e["status"]["type"]

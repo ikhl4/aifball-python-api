@@ -42,3 +42,29 @@ class MatchEvents(unittest.TestCase):
             validate(dict(endpoint="https://example.com/wrong-endpoint"))
         with self.assertRaises(ValueError):
             preferences({"teams": [], "goals": True})
+
+    @patch("match_push.requests.get")
+    def test_single_day_and_cross_midnight(self, get):
+        from datetime import datetime
+        from unittest.mock import Mock
+        import requests
+        from match_push import matches
+
+        start = datetime.fromisoformat("2027-01-01T00:05:00+00:00").timestamp()
+        event = dict(id="12", date="2027-01-01T00:05Z",
+                     status={"type": {"state": "pre", "name": "STATUS_SCHEDULED"}},
+                     competitions=[{"competitors": [
+                         {"homeAway": side, "team": {"id": side, "displayName": side}}
+                         for side in ("home", "away")]}])
+        reply = Mock()
+        reply.json.return_value = {"events": [event, event]}
+        get.return_value = reply
+        self.assertEqual(len(list(matches("ksa.1", start-600))), 1)
+        self.assertEqual([x.kwargs['params']['dates'] for x in get.call_args_list],
+                         ["20261231", "20270101"])
+        get.reset_mock()
+        self.assertFalse(list(matches("ksa.1", start+36000)))
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(get.call_args.kwargs['params']['dates'], "20270101")
+        get.side_effect = [requests.Timeout(), reply]
+        self.assertEqual(len(list(matches("ksa.1", start-600))), 1)
